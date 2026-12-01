@@ -298,12 +298,19 @@ export function createWorkflowEngine(deps) {
     switch (node.type) {
       case 'if': {
         const l = String(cfg.left ?? ''), r = String(cfg.right ?? '');
+        // matches / not-matches: the right side is a graph-author regular expression, bounded and validated
+        // before use so a bad pattern fails the step with a readable error instead of a raw exception.
+        const regexOf = (pattern) => {
+          if (pattern.length > 200) throw new Error(`if: "${String(cfg.op)}" pattern is limited to 200 characters`);
+          try { return new RegExp(pattern); } catch { throw new Error(`if: "${String(cfg.op)}" invalid pattern "${pattern.slice(0, 60)}"`); }
+        };
         const ops = {
           equals: () => l === r, 'not-equals': () => l !== r,
           contains: () => l.includes(r), 'not-contains': () => !l.includes(r),
           'starts-with': () => l.startsWith(r), 'ends-with': () => l.endsWith(r),
           gt: () => Number(l) > Number(r), lt: () => Number(l) < Number(r),
           empty: () => l.trim() === '', 'not-empty': () => l.trim() !== '',
+          matches: () => regexOf(r).test(l), 'not-matches': () => !regexOf(r).test(l),
         };
         const fn = ops[cfg.op];
         if (!fn) throw new Error(`if: unknown operator "${String(cfg.op)}"`);

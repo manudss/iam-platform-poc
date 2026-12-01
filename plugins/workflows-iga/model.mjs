@@ -360,7 +360,7 @@ function str(v, what, max, required = true) {
     return v;
 }
 /** Operators of the if step, evaluated on the RESOLVED strings (placeholders already substituted). */
-export const IF_OPERATORS = ['equals', 'not-equals', 'contains', 'not-contains', 'starts-with', 'ends-with', 'gt', 'lt', 'empty', 'not-empty'];
+export const IF_OPERATORS = ['equals', 'not-equals', 'contains', 'not-contains', 'starts-with', 'ends-with', 'gt', 'lt', 'empty', 'not-empty', 'matches', 'not-matches'];
 /** Config form fields of the flow-control blocks, rendered by the editor's Settings drawer (keys must
  *  match what the engine reads: if left/op/right, switch value/cases, loop items/maxItems, merge none). */
 export const LOGIC_FIELDS = {
