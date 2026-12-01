@@ -83,6 +83,27 @@ describe('workflow engine: branching', () => {
     assert.equal(st(hFalse, 'cond').output?.branch, 'false');
   });
 
+  it('if matches: regex branch, non-match branch, invalid pattern fails the step', async () => {
+    const graph = (left: string, op: string, right: string) => ({
+      nodes: [node('cond', 'if', { left, op, right }), node('t', 'notify', { recipient: 'x', message: 'yes' }), node('f', 'notify', { recipient: 'x', message: 'no' })],
+      edges: [{ from: 'cond', to: 't', label: 'true' }, { from: 'cond', to: 'f', label: 'false' }],
+    });
+    const EMAIL = '^(?=.{1,254}$)[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$';
+    const hMatch = await settle(makeHarness(graph('lea.fontaine@evidian.com', 'matches', EMAIL)));
+    assert.equal(st(hMatch, 'cond').output?.branch, 'true');
+    assert.equal(st(hMatch, 't').status, 'done');
+    for (const bad of ['Lea.Fontaine@evidian.com', 'a b@evidian.com', 'a@evidian.com, b@evidian.com', 'no-at-sign', 'a@evidian.com; b@evidian.com']) {
+      const h = await settle(makeHarness(graph(bad, 'matches', EMAIL)));
+      assert.equal(st(h, 'cond').output?.branch, 'false', bad);
+      assert.equal(st(h, 'f').status, 'done', bad);
+    }
+    const hNot = await settle(makeHarness(graph('anything', 'not-matches', '^x+$')));
+    assert.equal(st(hNot, 'cond').output?.branch, 'true');
+    const hBad = await settle(makeHarness(graph('x', 'matches', '([')));
+    assert.equal(hBad.row.status, 'failed');
+    assert.match(String(st(hBad, 'cond').error), /invalid pattern/);
+  });
+
   it('merge: joins both branches and runs when one side arrives', async () => {
     const h = makeHarness({
       nodes: [node('cond', 'if', { left: 'x', op: 'equals', right: 'x' }), node('t', 'notify', { recipient: 'x', message: 'yes' }), node('f', 'notify', { recipient: 'x', message: 'no' }), node('m', 'merge'), node('end', 'notify', { recipient: 'x', message: 'joined' })],

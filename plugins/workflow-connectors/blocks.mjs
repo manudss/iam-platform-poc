@@ -134,11 +134,11 @@ const textTransform = {
   label: 'Text transform (Activepieces)',
   simulated: true,
   category: 'computed', // really runs (real string operations, real Activepieces piece code), only no external effect
-  description: 'Text helpers: concat, replace, slugify, find, split come from the Activepieces text-helper piece; lower and unaccent are native additions (the piece has none). Pure computation, no external effect.',
+  description: 'Text helpers: concat, replace, slugify, find, split come from the Activepieces text-helper piece; lower, unaccent and coalesce are native additions (the piece has none). Pure computation, no external effect. coalesce returns the first non-empty line of its values (trimmed), or an empty string.',
   fields: [
-    { key: 'operation', label: 'Operation', type: 'select', options: ['concat', 'replace', 'slugify', 'find', 'split', 'lower', 'unaccent'], required: true, default: 'concat' },
-    { key: 'text', label: 'Text (all but concat)', type: 'string', help: 'placeholders allowed' },
-    { key: 'values', label: 'Values for concat (one per line)', type: 'text' },
+    { key: 'operation', label: 'Operation', type: 'select', options: ['concat', 'replace', 'slugify', 'find', 'split', 'lower', 'unaccent', 'coalesce'], required: true, default: 'concat' },
+    { key: 'text', label: 'Text (all but concat / coalesce)', type: 'string', help: 'placeholders allowed' },
+    { key: 'values', label: 'Values for concat / coalesce (one per line)', type: 'text' },
     { key: 'separator', label: 'Separator (concat / split)', type: 'string', default: '' },
     { key: 'searchValue', label: 'Search (replace / find)', type: 'string' },
     { key: 'replaceValue', label: 'Replace with', type: 'string' },
@@ -149,9 +149,9 @@ const textTransform = {
   ],
   validate(cfg) {
     const op = str(cfg.operation, 'text-transform.operation', 20);
-    if (!['concat', 'replace', 'slugify', 'find', 'split', 'lower', 'unaccent'].includes(op)) bad(`text-transform.operation: unknown "${op}"`);
+    if (!['concat', 'replace', 'slugify', 'find', 'split', 'lower', 'unaccent', 'coalesce'].includes(op)) bad(`text-transform.operation: unknown "${op}"`);
     const out = { operation: op };
-    if (op === 'concat') out.values = str(cfg.values, 'text-transform.values', 2000);
+    if (op === 'concat' || op === 'coalesce') out.values = str(cfg.values, 'text-transform.values', 2000);
     else out.text = str(cfg.text, 'text-transform.text', 2000);
     if (op === 'replace') { out.searchValue = str(cfg.searchValue, 'text-transform.searchValue', 200); out.replaceValue = str(cfg.replaceValue, 'text-transform.replaceValue', 200, false); }
     if (op === 'find') out.searchValue = str(cfg.searchValue, 'text-transform.searchValue', 200);
@@ -163,6 +163,12 @@ const textTransform = {
     switch (c.operation) {
       case 'lower': return { value: String(c.text).toLowerCase() };
       case 'unaccent': return { value: String(c.text).normalize('NFD').replace(/\p{M}/gu, '') };
+      case 'coalesce': {
+        const lines = String(c.values).split('\n').map((s) => s.trim());
+        const value = lines.find((s) => s.length) ?? '';
+        ctx.log(`coalesce of ${lines.length} value(s) -> "${value.slice(0, 80)}" (first non-empty line)`);
+        return { value };
+      }
       case 'concat': {
         const texts = String(c.values).split('\n').map((s) => s.trim()).filter((s) => s.length);
         const value = await runPieceAction('@activepieces/piece-text-helper', 'concat', { auth: undefined, propsValue: { texts, separator: c.separator ?? '' } });
@@ -194,10 +200,22 @@ const sheetSource = (cfg, required = true) => {
   const out = { source };
   if (source === 'google') {
     out.spreadsheetId = str(cfg.spreadsheetId, 'spreadsheetId', 80, required && !String(cfg.spreadsheetId ?? '').includes('{{'));
-    out.sheetId = Number(cfg.sheetId ?? 0);
-    if (!Number.isInteger(out.sheetId) || out.sheetId < 0) bad('sheetId: a positive integer');
+    // Templates ship a non-numeric placeholder (REPLACE-WITH-... or a {{steps.}} reference): keep it
+    // unresolved here; the run guards below refuse it until the graph carries a real numeric tab id.
+    const rawSheetId = cfg.sheetId ?? 0;
+    if (typeof rawSheetId === 'string' && (rawSheetId.includes('{{') || Number.isNaN(Number(rawSheetId)))) out.sheetId = rawSheetId;
+    else {
+      out.sheetId = Number(rawSheetId);
+      if (!Number.isInteger(out.sheetId) || out.sheetId < 0) bad('sheetId: a positive integer');
+    }
   }
   return out;
+};
+/** Run-time guard: a template sheetId placeholder must have been replaced before a real Google call. */
+const numericSheetId = (c) => {
+  const n = Number(c.sheetId);
+  if (!Number.isInteger(n) || n < 0) bad('sheetId: replace the template placeholder with the numeric tab id of the sheet');
+  return n;
 };
 
 const sheetsRead = {
@@ -240,6 +258,7 @@ const sheetsRead = {
     }
     const auth = googleAuth(ctx.settings);
     if (!auth) bad('google-sheets-read: configure a managed Google Sheets connection first');
+    numericSheetId(c);
     if (c.requiredColumns) await preflightGoogleRow(auth, c, c.columnName, c.searchValue, c.requiredColumns.split(',').map(s => s.trim()).filter(Boolean));
     let rows = await readGoogleRows(auth, c);
     if (c.mode === 'find-row') rows = rows.filter(r => String(r.values[c.columnName] ?? '') === c.searchValue);
@@ -298,6 +317,7 @@ const sheetsUpdate = {
       const pairs=kind=>Object.fromEntries([1,2,3,4].filter(i=>cfg[kind+'Column'+i]).map(i=>[cfg[kind+'Column'+i],cfg[kind+'Value'+i]]));
       const matches=cfg.keyColumn?{[cfg.keyColumn]:cfg.keyValue}:pairs('match');
       const auth=googleAuth(ctx.settings);if(!auth)bad('Configure a managed Google Sheets connection first');
+      numericSheetId(cfg);
       return updateGoogleCellChecked(auth,cfg,{matches,checks:pairs('check'),column:cfg.column,value:cfg.value,requireExpected:cfg.requireExpected,expectedValue:cfg.expectedValue,uniqueValue:cfg.uniqueValue,requiredColumns:cfg.requiredColumns.split(',').map(x=>x.trim()).filter(Boolean)},ctx.markEffectPending);
     }
     const demoMatches = c.source === 'demo-sheet' && c.keyColumn ? demoSheet.rows().filter(r => String(r.values[c.keyColumn] ?? '') === c.keyValue) : [];
@@ -311,6 +331,7 @@ const sheetsUpdate = {
     }
     const auth = googleAuth(ctx.settings);
     if (!auth) bad('google-sheets-update: configure a managed Google Sheets connection first');
+    numericSheetId(c);
     if (c.keyColumn) await writeGoogleRowByKey(auth, c, { [c.column]: c.value }, c.keyColumn, c.keyValue);
     else await writeGoogleRow(auth, c, { [c.column]: c.value }, rowNumber);
     ctx.log(`Google Sheets: ${c.keyColumn ? 'keyed row' : 'row ' + rowNumber}, column "${c.column}" updated (REAL external write, not reverted by the run branch)`);
