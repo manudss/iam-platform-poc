@@ -83,7 +83,7 @@ describe('badge + admin phase 1: E selection, validation and fail-closed gates',
     assert.equal(create.identity, '{{steps.lower.value}}', 'login stays derived from the name, never from the typed address');
     for (const id of ['link', 'trace', 'mark']) assert.equal(node(P1, id).config.keyValue, '{{steps.pick.value}}', id);
     const pre = node(P1, 'preflight').config;
-    for (const col of ['email', 'ticket', 'badge', 'cree']) assert.ok(pre.requiredColumns.split(',').includes(col), `preflight checks the ${col} header`);
+    for (const col of ['email', 'ticket', 'badge-fait', 'cree']) assert.ok(pre.requiredColumns.split(',').includes(col), `preflight checks the ${col} header`);
   });
 });
 
