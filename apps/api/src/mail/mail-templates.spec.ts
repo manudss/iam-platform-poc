@@ -91,7 +91,15 @@ describe('user-created versioned templates', () => {
     assert.ok(!JSON.stringify(preview).includes('DO-NOT-LEAK'));assert.match(preview.text,/secret parameter/);
     await assert.rejects(()=>svc.validateWorkflowConfig('secret',{templateKey:d.key,templateRevision:d.revision,param_password:'DO-NOT-STORE',param_expiry:'derived'}),/upstream/);
     await svc.validateWorkflowConfig('secret',{templateKey:d.key,templateRevision:d.revision,param_password:'{{steps.gen.passwordRef}}',param_expiry:'derived'});
-    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,html:'<a href="{{password}}">secret</a>'}),/plain text/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,html:'<a href="{{password}}">{{expiry}}</a>'}),/element text/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,html:'<p>{{password}}</p>'}),/password and expiry/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,html:'<p>{{password}} {{expiry}}</p><script>x</script>'}),/active HTML/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,html:'<p onclick="x()">{{password}} {{expiry}}</p>'}),/active HTML/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,subject:'{{password}}',html:'<p>{{password}} {{expiry}}</p>'}),/subject/);
+    await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,text:'no secret here',html:'<p>{{password}} {{expiry}}</p>'}),/placeholders/);
+    const okHtml=await svc.put('secret','admin',d.key,{...b,html:'<p>Mot de passe : <b>{{password}}</b><br>Expire : {{expiry}}<br><a href="https://lyam.dss.name">Ouvrir Lyam</a></p>'});
+    const hp=await svc.preview('secret',{key:d.key,data:{password:'DO-NOT-LEAK',expiry:'<b>x</b>'}});
+    assert.ok(!JSON.stringify(hp).includes('DO-NOT-LEAK'));assert.match(hp.html!,/&lt;b&gt;x&lt;\/b&gt;/);assert.match(hp.html!,/\[secret parameter\]/);void okHtml;
     await assert.rejects(()=>svc.sendTest('secret','admin',d.key,{to:'demo@example.invalid'}),/cannot use send-test/);
     await assert.rejects(()=>svc.put('secret','admin',d.key,{...b,subject:'{{password}}'}),/subject/);
   });

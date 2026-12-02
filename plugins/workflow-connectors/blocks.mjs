@@ -1064,10 +1064,11 @@ const lyamSendTemplateMail = {
     if(!rendered?.subject || !rendered?.text || /[\r\n]/.test(rendered.subject) || rendered.subject.includes('[[password]]')) bad('invalid rendered mail');
     if(secret.length && (!rendered.text.includes('[[password]]') || !String(tpl.effective?.text).includes('{{expiry}}'))) bad('secret template must include password and recorded expiry in its text');
     const {apiKey,from}=await currentMailPolicy(ctx,c.to,'lyam-send-template-mail');
-    if(secret.length && rendered.html) bad('secret templates must render plain text only');
+    if(secret.length && rendered.html && !rendered.html.includes('[[password]]')) bad('secret html must include the password');
     if(secret.length) {
       const password=ctx.secrets.reveal(refs[0]);
       rendered.text=rendered.text.split('[[password]]').join(password);
+      if(rendered.html) rendered.html=rendered.html.split('[[password]]').join(String(password).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch])));
 
     }
     const idempotencyKey=`wf-template/${ctx.runId}/${ctx.nodeId ?? c.templateKey}`;
