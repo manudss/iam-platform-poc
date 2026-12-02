@@ -94,7 +94,7 @@ describe('DoltExplorer (rendering with a fake API)', () => {
     'GET /versioning/branches': () => ({ data: branches }), 'GET /versioning/tags': () => ({ data: { tags: [] } }),
     'GET /versioning/tables?': () => ({ data: { ref: 'main', kind: 'branch', tables: [{ name: 'roles', rows: 1 }] } }),
     'GET /versioning/tables/roles?ref=main': () => ({ data: tableOf('main') }), 'GET /versioning/tables/roles?ref=feat-a': () => ({ data: tableOf('feat-a') }),
-    'GET /versioning/log': () => ({ data: { ref: 'main', commits: [{ commit: 'm'.repeat(32), author: 'demo-seed', date: new Date().toISOString(), message: 'seed: demo data', parents: [], refs: ['main'], merge: false }], hasMore: false } }),
+    'GET /versioning/commit-history': () => ({ data: { ref: 'main', commits: [{ commit: 'm'.repeat(32), author: 'demo-seed', date: new Date().toISOString(), message: 'seed: demo data', parents: [], refs: ['main'], merge: false }], hasMore: false } }),
     'GET /versioning/commits/': () => ({ data: { commit: 'm'.repeat(32), message: 'seed: demo data', author: 'demo-seed', date: new Date().toISOString(), parents: [], changes: [] } }),
     'GET /versioning/pulls/': () => ({ data: { pullRequest: {}, comments: [], approvals: [], requiredApprovals: 1, commits: [], diff: null, checks: { mergeable: true, reasons: [], conflicts: 0, violations: [] } } }),
     'GET /versioning/diff?': () => ({ data: { from: 'main', to: 'feat-a', three: true, rows: { added: 0, modified: 0, removed: 0, total: 0 }, tables: [], schema: [] } }),
@@ -135,7 +135,7 @@ describe('DoltExplorer (rendering with a fake API)', () => {
   });
   it('history: commits are grouped by day and the search filters by message, author or hash', async () => {
     const { f, el, c } = await mount(routes({
-      'GET /versioning/log': () => ({ data: { ref: 'main', hasMore: true, commits: [
+      'GET /versioning/commit-history': () => ({ data: { ref: 'main', hasMore: true, commits: [
         { commit: 'a1'.padEnd(32, '0'), author: 'demo-seed', date: new Date().toISOString(), message: 'workflows: saved wf', parents: [], refs: ['main'], merge: false },
         { commit: 'b2'.padEnd(32, '0'), author: 'sarah-fontaine', date: new Date(Date.now() - 864e5).toISOString(), message: 'profile: edited demo-bob', parents: ['p'], refs: [], merge: false }] } }),
     }));
@@ -608,8 +608,8 @@ describe('DoltExplorer (rendering with a fake API)', () => {
   it('compare: named diff modes, and a banner when the base has moved ahead in Branch changes view', async () => {
     const shared = { commit: 's'.repeat(32), author: 'demo-seed', date: new Date().toISOString(), message: 'seed', parents: [], refs: [], merge: false };
     const { f, el, c } = await mount(routes({
-      'GET /versioning/log?ref=main': () => ({ data: { ref: 'main', hasMore: false, commits: [{ ...shared, commit: 'm'.repeat(32), message: 'main moved' }, shared] } }),
-      'GET /versioning/log?ref=feat-a': () => ({ data: { ref: 'feat-a', hasMore: false, commits: [shared] } }),
+      'GET /versioning/commit-history?ref=main': () => ({ data: { ref: 'main', hasMore: false, commits: [{ ...shared, commit: 'm'.repeat(32), message: 'main moved' }, shared] } }),
+      'GET /versioning/commit-history?ref=feat-a': () => ({ data: { ref: 'feat-a', hasMore: false, commits: [shared] } }),
     }));
     f.componentRef.setInput('section', 'compare'); await f.whenStable(); f.detectChanges();
     c['from'] = 'main'; c['to'] = 'feat-a'; await c['compare'](); f.detectChanges();

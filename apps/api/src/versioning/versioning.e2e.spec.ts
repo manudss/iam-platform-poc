@@ -82,7 +82,7 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
       assert.ok(routes.length >= 22, `route table walked: ${routes.length} routes`);
     });
     it('refuses without sign-in (401), with the wrong tenant (403), and without the admin capability (403), on reads and writes alike', async () => {
-      const routes: [string, string, object?][] = [['GET', '/branches'], ['GET', '/log'], ['GET', '/tables'], ['GET', '/tables/assignments'], ['GET', '/pulls'], ['GET', '/tags'], ['GET', '/protection'], ['PUT', '/branches/x/protection', {}], ['GET', '/diff?from=main&to=main'], ['POST', '/sql', { sql: 'select 1' }],
+      const routes: [string, string, object?][] = [['GET', '/branches'], ['GET', '/commit-history'], ['GET', '/log'], ['GET', '/tables'], ['GET', '/tables/assignments'], ['GET', '/pulls'], ['GET', '/tags'], ['GET', '/protection'], ['PUT', '/branches/x/protection', {}], ['GET', '/diff?from=main&to=main'], ['POST', '/sql', { sql: 'select 1' }],
         ['POST', '/branches', { name: 'x' }], ['POST', '/tables/assignments/edit', {}], ['POST', '/pulls', {}], ['DELETE', '/branches/x'], ['POST', '/branches/x/restore', {}]];
       for (const [m, p, b] of routes) {
         assert.equal((await call(m, p, b, { token: null })).status, 401, `${m} ${p} anonymous`);
@@ -110,7 +110,8 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
     it('edits rows on a branch in ONE commit authored by the signed-in user; main refuses direct edits', async () => {
       const r = await ok('POST', '/tables/assignments/edit', { branch: 'feat-a', message: 'give alice accountant', ops: [{ op: 'insert', values: { identity_id: 'demo-alice', role_id: 'accountant' } }] });
       assert.match(r.commit, /^[0-9a-v]{32}$/);
-      const log = await ok('GET', '/log?ref=feat-a&limit=5');
+      const log = await ok('GET', '/commit-history?ref=feat-a&limit=5');
+      assert.deepEqual((await ok('GET', '/log?ref=feat-a&limit=5')).commits, log.commits, 'the former /log route is an alias of /commit-history');
       assert.equal(log.commits[0].message, 'give alice accountant'); assert.equal(log.commits[0].author, 'demo-alice'); assert.equal(log.commits[0].parents.length, 1);
       assert.ok(log.commits[0].refs.includes('feat-a'));
       assert.equal(await count('feat-a', 'assignments'), 5); assert.equal(await count('main', 'assignments'), 4); // seed holds 4 assignments (payment creator, MCP operator, branch merger)
@@ -149,14 +150,14 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
       assert.equal((await call('GET', '/diff/x%3By?from=main&to=feat-a')).status, 400);
     });
     it('shows a commit with its changes and parents', async () => {
-      const log = await ok('GET', '/log?ref=feat-a&limit=10');
+      const log = await ok('GET', '/commit-history?ref=feat-a&limit=10');
       const c = await ok('GET', `/commits/${log.commits[1].commit}`);
       assert.equal(c.message, 'give alice accountant'); assert.equal(c.changes[0].table, 'assignments');
       assert.equal((await call('GET', '/commits/not-a-hash')).status, 400);
       assert.equal((await call('GET', `/commits/${'0'.repeat(32)}`)).status, 404);
     });
     it('reads tables at a branch, a commit and a tag (read only), with paging', async () => {
-      const log = await ok('GET', '/log?ref=feat-a&limit=10');
+      const log = await ok('GET', '/commit-history?ref=feat-a&limit=10');
       const before = log.commits[2].commit; // main's head at branch time
       assert.equal(await count(before, 'assignments'), 4);
       await ok('POST', '/tags', { name: 'v-seed', commit: before });
@@ -195,7 +196,7 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
       const run = await ok('POST', '/sql', { mode: 'write', ref: 'sqlb', sql: "create table notes (id int primary key, t varchar(20)); insert into notes values (1,'a'),(2,'b');", message: 'add notes' });
       assert.match(run.committed, /^[0-9a-v]{32}$/);
       assert.equal(await count('sqlb', 'notes'), 2);
-      assert.equal((await ok('GET', '/log?ref=sqlb&limit=1')).commits[0].message, 'add notes');
+      assert.equal((await ok('GET', '/commit-history?ref=sqlb&limit=1')).commits[0].message, 'add notes');
       assert.equal((await call('POST', '/sql', { mode: 'write', ref: 'main', sql: "insert into roles values ('x','x',false)" })).status, 403);
       const del = await call('POST', '/sql', { mode: 'write', ref: 'sqlb', sql: 'delete from notes' });
       assert.equal(del.status, 409); assert.equal(del.body.code, 'destructive-confirmation-required'); assert.equal(await count('sqlb', 'notes'), 2);
@@ -282,7 +283,7 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
       const m = await ok('POST', `/pulls/${pr1}/merge`, {});
       assert.match(m.commit, /^[0-9a-v]{32}$/); assert.equal(m.pullRequest.status, 'merged');
       assert.equal(await count('main', 'assignments'), 5);
-      const log = await ok('GET', '/log?ref=main&limit=3');
+      const log = await ok('GET', '/commit-history?ref=main&limit=3');
       assert.equal(log.commits[0].merge, true); assert.match(log.commits[0].message, /Merge pull request #\d+: Alice becomes accountant/);
       assert.equal((await call('POST', `/pulls/${pr1}/merge`, {})).status, 409);
       assert.equal((await call('POST', `/pulls/${pr1}/close`, {})).status, 409);
@@ -293,10 +294,10 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
       await ok('POST', '/tables/assignments/edit', { branch: 'sod', ops: [{ op: 'insert', values: { identity_id: 'demo-bob', role_id: 'payment-approver' } }] });
       const pr = await ok('POST', '/pulls', { title: 'bob approves too', source: 'sod', target: 'main' });
       const g = await ok('GET', `/pulls/${pr.id}`); assert.equal(g.checks.mergeable, false); assert.equal(g.checks.violations.length, 1);
-      const before = (await ok('GET', '/log?ref=main&limit=1')).commits[0].commit;
+      const before = (await ok('GET', '/commit-history?ref=main&limit=1')).commits[0].commit;
       const m = await call('POST', `/pulls/${pr.id}/merge`, {});
       assert.equal(m.status, 409); assert.equal(m.body.code, 'merge-refused'); assert.match(m.body.message, /Separation-of-Duties/);
-      assert.equal((await ok('GET', '/log?ref=main&limit=1')).commits[0].commit, before);
+      assert.equal((await ok('GET', '/commit-history?ref=main&limit=1')).commits[0].commit, before);
       assert.equal((await sql('main', 'select * from dolt_status')).rows.length, 0);
       assert.equal((await call('POST', `/pulls/${pr.id}/merge`, {})).status, 409);
       await ok('POST', `/pulls/${pr.id}/close`, {});
@@ -329,27 +330,27 @@ describe('database explorer API + real Dolt', { skip: !have && 'dolt binary miss
 
   describe('revert, restore, delete', () => {
     it('reverts a commit onto a NEW branch (history kept, main untouched); direct revert on main is refused', async () => {
-      const log = await ok('GET', '/log?ref=main&limit=30');
+      const log = await ok('GET', '/commit-history?ref=main&limit=30');
       const target = log.commits.find((c: any) => c.message === 'give alice accountant').commit;
       assert.equal((await call('POST', `/commits/${target}/revert`, { onto: 'main' })).status, 403);
       const before = log.commits[0].commit;
       const r = await ok('POST', `/commits/${target}/revert`, { newBranch: 'revert-alice', message: 'undo: alice accountant' });
       assert.equal(r.createdBranch, true);
       assert.equal(await count('revert-alice', 'assignments'), 4); assert.equal(await count('main', 'assignments'), 5);
-      assert.equal((await ok('GET', '/log?ref=main&limit=1')).commits[0].commit, before);
-      assert.equal((await ok('GET', '/log?ref=revert-alice&limit=1')).commits[0].message, 'undo: alice accountant');
+      assert.equal((await ok('GET', '/commit-history?ref=main&limit=1')).commits[0].commit, before);
+      assert.equal((await ok('GET', '/commit-history?ref=revert-alice&limit=1')).commits[0].message, 'undo: alice accountant');
       assert.equal((await call('POST', `/commits/${target}/revert`, {})).status, 400);
       assert.equal((await call('POST', `/commits/${target}/revert`, { newBranch: 'revert-alice' })).status, 409, 'branch exists');
     });
     it('restores an unprotected branch to an earlier commit only with confirmation; protected branches refuse', async () => {
-      const log = await ok('GET', '/log?ref=feat-a&limit=10');
+      const log = await ok('GET', '/commit-history?ref=feat-a&limit=10');
       const oldest = log.commits[2].commit, head = log.commits[0].commit;
       assert.equal((await call('POST', '/branches/feat-a/restore', { commit: oldest })).status, 409);
       assert.equal((await call('POST', '/branches/main/restore', { commit: oldest, confirm: true })).status, 403);
       assert.equal((await call('POST', '/branches/feat-a/restore', { commit: 'zz', confirm: true })).status, 404);
       const r = await ok('POST', '/branches/feat-a/restore', { commit: oldest, confirm: true });
       assert.equal(r.was, head); assert.equal(await count('feat-a', 'assignments'), 4);
-      assert.equal((await ok('GET', '/log?ref=feat-a&limit=1')).commits[0].commit, oldest);
+      assert.equal((await ok('GET', '/commit-history?ref=feat-a&limit=1')).commits[0].commit, oldest);
       assert.ok((await ok('GET', `/commits/${head}`)).message, 'the dropped commit still exists by hash');
     });
     it('deletes unprotected branches; refuses main and branches in an open pull request', async () => {

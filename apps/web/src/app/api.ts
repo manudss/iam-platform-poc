@@ -349,7 +349,7 @@ export class VersioningClient {
   restoreBranch(name: string, commit: string) { return this.req('POST', `/branches/${encodeURIComponent(name)}/restore`, { commit, confirm: true }); }
   tags() { return this.req<{ tags: { name: string; commit: string; date: string; message: string }[] }>('GET', '/tags'); }
   createTag(name: string, commit: string) { return this.req('POST', '/tags', { name, commit }); }
-  log(ref: string, offset = 0, limit = 30) { return this.req<{ ref: string; commits: CommitInfo[]; hasMore: boolean }>('GET', `/log${this.q({ ref, offset, limit })}`); }
+  log(ref: string, offset = 0, limit = 30) { return this.req<{ ref: string; commits: CommitInfo[]; hasMore: boolean }>('GET', `/commit-history${this.q({ ref, offset, limit })}`); }
   commit(hash: string) { return this.req<{ commit: string; message: string; author: string; date: string; parents: string[]; changes: TableSummary[] }>('GET', `/commits/${hash}`); }
   revert(hash: string, newBranch: string) { return this.req<{ branch: string; commit: string }>('POST', `/commits/${hash}/revert`, { newBranch }); }
   diff(from: string, to: string, three: boolean) { return this.req<DiffSummary>('GET', `/diff${this.q({ from, to, three })}`); }
