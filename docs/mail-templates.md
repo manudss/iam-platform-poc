@@ -97,8 +97,11 @@ layout requires reviewing workflows that use it too. Save and real execution rej
 Ordinary text mail does not require a credential, account block or publication proof. Temporary-password
 parameters do: graph configuration accepts only an upstream `passwordRef` placeholder, execution accepts
 only the run-owned opaque reference, and actual values never enter template previews or the renderer bus.
-Temporary-password templates are plain text only, cannot put the password in the subject, cannot send a
-test, and must include the password parameter and `{{expiry}}` in the text. `expiry` and optional `hours`
+Temporary-password templates may have an HTML body next to the text body. The password and `{{expiry}}` must
+appear in the text and in the HTML. In the HTML the password must be element text, never inside a tag (no
+`href`, `src`, `style` or `alt`), and active HTML (script, iframe, form, `on*=` handlers, `javascript:`) is refused.
+Every value is HTML-escaped by the renderer and the password is substituted, escaped, only at send time. These
+templates cannot put the password in the subject and cannot send a test. `expiry` and optional `hours`
 are derived from the checked live credential, not user-supplied values. The recipient, credential revision,
 first-access expiry, published and activated head, and creation-run ownership of account blocks are checked
 before delivery. The approved-reset path remains frozen, including when using this new block.
@@ -111,7 +114,7 @@ review, including error branches; it never automatically resends or unblocks the
 
 Existing `lyam-send-mail` and `lyam-send-secret-mail` graphs keep their current contracts and are not rewritten.
 No live definition, trigger or paused flag is changed by installing this feature. To migrate a paused badge
-workflow, create a plain-text owned template with one temporary-password parameter and an expiry parameter.
+workflow, create an owned template (text, optionally HTML) with one temporary-password parameter and an expiry parameter.
 On a review branch replace only the legacy mail node, preserve its node id and all edges, map `passwordRef`
 to `param_<password parameter>`, and preserve `to`, `account`, `hours`, `revision`, `sourceHead` and `ownerRun`.
 Select the reviewed template revision and publish the template and workflow together after review.

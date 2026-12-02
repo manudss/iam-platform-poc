@@ -130,7 +130,12 @@ export class MailTemplatesService {
     if ((o.html?.length??0)>20000 || o.text.length>8000 || o.subject.length>150) throw new BadRequestException('template content is too long');
     if (o.html && /<\s*(script|iframe|form)\b|\bon[a-z]+\s*=|javascript\s*:/i.test(o.html)) throw new BadRequestException('active HTML is refused');
     for(const v of variables.filter((v:any)=>v.type==='temporary-password')) if(!usedVars(o.text).includes(v.name)||!usedVars(o.text).includes('expiry')) throw new BadRequestException('secret text must include password and expiry placeholders');
-    if(variables.some((v:any)=>v.type==='temporary-password') && o.html) throw new BadRequestException('secret templates must use plain text only');
+    if(o.html) for(const v of variables.filter((v:any)=>v.type==='temporary-password')) {
+      // HTML secret mail: password and expiry must be in the visible body, and the password only as element text, never inside a tag
+      // (href, src, style, alt would leak it into links, remote loads or trackers). The renderer HTML-escapes every value.
+      if(!usedVars(o.html).includes(v.name)||!usedVars(o.html).includes('expiry')) throw new BadRequestException('secret html must include password and expiry placeholders');
+      if(new RegExp('<[^<>]*\\{\\{\\s*'+v.name+'\\s*\\}\\}[^<>]*>').test(o.html)) throw new BadRequestException('secret parameter must be element text in html, never inside a tag');
+    }
     const definition:OwnedMailTemplate={name:b.name.trim(),description:String(b.description??'').slice(0,500),variables};
     await this.store.put(t,actor,key,{...o,definition});
     return this.detail(t,key);
