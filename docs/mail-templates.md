@@ -149,3 +149,19 @@ on main is rechecked at the existing boundaries, including before final delivery
 credential expiry/revision, owned-block checks, durable effect intent, idempotency and stopping for
 uncertain provider acceptance are unchanged. Different approved test accounts can use different
 runs; an uncertain run is never retried merely to obtain another mail.
+
+### Runbook: migrate "Badge done + admin" to an HTML custom template
+
+Prerequisite: the HTML support for temporary-password templates is deployed. Nothing below is done by installing code.
+
+1. In Templates, create (or open) `custom.badge-demo-access` with parameters `password` (temporary-password) and
+   `expiry` (text), a subject without the password, a text body and an HTML body that both contain `{{password}}`
+   and `{{expiry}}`, the password as element text only. Save it on a review branch.
+2. In Workflows, on a review branch of "Badge done + admin", replace only the mail node by "Send a mail from a
+   template". Keep the node id `mail` and its edges. Select the template and its current revision, set
+   `param_password` to the same `{{steps.gen.passwordRef}}` as the credential step, `param_expiry` to any value
+   (it is derived), and keep `to`, `account`, `hours`, `revision`, `sourceHead`, `ownerRun`.
+3. Review, then Apply the template and the workflow together to main. Check the published revision equals the
+   selected one (a mismatch refuses before the ticket claim).
+4. Keep the workflow paused during the change, then activate and confirm with one real test row and the run log.
+   Roll back by re-applying the previous workflow version (the legacy node is a plain text mail).
