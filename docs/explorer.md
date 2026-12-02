@@ -5,7 +5,7 @@ The "Database (Dolt)" section of the administration (seven pages: home, branches
 ## What you can do
 - **Home**: database overview (branches, open PRs, tables, recent activity, your workspace).
 - **Branches**: cards (ahead/behind vs main), create, delete, tags.
-- **History**: commit feed grouped by day, commit detail, restore a branch to an earlier commit (needs confirmation), revert a commit onto a new branch.
+- **History** (API `GET /versioning/commit-history`; the former `/versioning/log` still answers, but ad and content blockers match `/log` URLs and block the request, so the page uses the neutral name): commit feed grouped by day, commit detail, restore a branch to an earlier commit (needs confirmation), revert a commit onto a new branch.
 - **Compare**: table summary and row-level diff between any two branches/commits/tags, 2-dot or 3-dot (since common ancestor, like a PR), column-level schema diff, open a PR from the bar.
 - **Data**: workbench - table tree, object tabs, row filter/sort/columns/CSV; edit rows on a branch (one commit per edit, author = signed-in user); row history from `dolt_history_<table>` with restore-as-new-commit. Commits and tags are read-only.
 - **SQL**: workbench - query tabs, read queries (READ ONLY transaction) and write statements (dry-run preview with row samples, then commit; destructive statements need confirmation); saved queries in the tree (localStorage).

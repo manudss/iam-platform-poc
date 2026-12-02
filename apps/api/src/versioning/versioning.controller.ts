@@ -42,7 +42,8 @@ export class VersioningController {
   @Delete('tags/:name') deleteTag(@Param('name') n: string) { return this.v.deleteTag(n); }
 
   // history and diff
-  @Get('log') log(@Query('ref') ref = this.v.defaultBranch, @Query('limit') limit?: string, @Query('offset') offset?: string) { return this.v.log(ref, Number(limit ?? 50), Number(offset ?? 0)); }
+  // 'commit-history' is the current name; 'log' stays as an alias (content blockers match /log URLs and break the History page).
+  @Get(['commit-history', 'log']) log(@Query('ref') ref = this.v.defaultBranch, @Query('limit') limit?: string, @Query('offset') offset?: string) { return this.v.log(ref, Number(limit ?? 50), Number(offset ?? 0)); }
   @Get('commits/:hash') commit(@Param('hash') h: string) { return this.v.commit(h); }
   @Post('commits/:hash/revert') revert(@Param('hash') h: string, @Body() b: { onto?: string; newBranch?: string; base?: string; message?: string }, @Req() r: Req_) { return this.v.revert(h, { onto: b?.onto, newBranch: b?.newBranch, base: b?.base }, b?.message, r.user?.sub); }
   @Get('diff') diff(@Query('from') from: string, @Query('to') to: string, @Query('three') three?: string) {

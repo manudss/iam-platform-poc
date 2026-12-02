@@ -16,6 +16,7 @@ export function doltScreens(method: string, sub: string): Screen[] {
     case 'branches': return m === 'GET' ? [...DOLT_READ, 'assignments'] : ['dolt-branches'];
     case 'protection': return DOLT_READ;
     case 'tags': return m === 'GET' ? DOLT_READ : ['dolt-branches'];
+    case 'commit-history':
     case 'log': return ['dolt-history', 'dolt-pulls', 'dolt-compare', 'dolt-home'];
     case 'commits': return seg[2] === 'revert' ? ['dolt-edit'] : ['dolt-history', 'dolt-pulls', 'dolt-compare', 'dolt-home'];
     // The assignments screen reads the role catalogue and the diff of the assignments table only (its staged changes).
