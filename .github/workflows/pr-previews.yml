@@ -1,5 +1,9 @@
 name: PR Previews
 
+# Previews run on the SECOND Render account (apps@dss.name, owner tea-dbppb5d9fdbs73f1fqf0) only.
+# The first Render account is kept for Alegria (decision of Emmanuel, 3 Dec 2026).
+# Secrets/vars: RENDER_PREVIEW_API_KEY, RENDER_PREVIEW_OWNER_ID (RENDER_PREVIEW_ENVIRONMENT_ID optional).
+
 # SECURITY MODEL
 # - pull_request_target: this file and scripts/render-pr-previews.mjs are read from the BASE branch.
 #   issue_comment and workflow_dispatch runs also execute the DEFAULT branch version:
@@ -65,7 +69,7 @@ jobs:
 
       - name: Maintain the preview status comment
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_API_KEY: ${{ secrets.RENDER_PREVIEW_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/render-pr-previews.mjs ensure
@@ -92,9 +96,9 @@ jobs:
 
       - name: Deploy the preview on the latest PR commit
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
-          RENDER_ENVIRONMENT_ID: ${{ vars.RENDER_ENVIRONMENT_ID }}
+          RENDER_API_KEY: ${{ secrets.RENDER_PREVIEW_API_KEY }}
+          RENDER_OWNER_ID: ${{ vars.RENDER_PREVIEW_OWNER_ID }}
+          RENDER_ENVIRONMENT_ID: ${{ vars.RENDER_PREVIEW_ENVIRONMENT_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.issue.number }}
         run: node scripts/render-pr-previews.mjs refresh
@@ -117,9 +121,9 @@ jobs:
 
       - name: Deploy the preview on the latest PR commit
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-          RENDER_OWNER_ID: ${{ vars.RENDER_OWNER_ID }}
-          RENDER_ENVIRONMENT_ID: ${{ vars.RENDER_ENVIRONMENT_ID }}
+          RENDER_API_KEY: ${{ secrets.RENDER_PREVIEW_API_KEY }}
+          RENDER_OWNER_ID: ${{ vars.RENDER_PREVIEW_OWNER_ID }}
+          RENDER_ENVIRONMENT_ID: ${{ vars.RENDER_PREVIEW_ENVIRONMENT_ID }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr }}
         run: node scripts/render-pr-previews.mjs refresh
@@ -142,7 +146,7 @@ jobs:
 
       - name: Delete the Render preview service
         env:
-          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          RENDER_API_KEY: ${{ secrets.RENDER_PREVIEW_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: node scripts/render-pr-previews.mjs cleanup

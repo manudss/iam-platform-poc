@@ -180,3 +180,8 @@ deploy to go back instantly, or PATCH the service back to its git source
 (`repo`/`branch` + `serviceDetails.runtime: "docker"`). Old SHA tags stay on
 GHCR, so pinning the service to a specific `<sha>` tag is another rollback.
 The deploy history is the audit trail of what ran when.
+
+
+## Render account (since 3 Dec 2026)
+
+Previews are created, refreshed and deleted on the **second Render account** (apps@dss.name), never on the first one (kept for Alegria). Repository secret `RENDER_PREVIEW_API_KEY`, variables `RENDER_PREVIEW_OWNER_ID` and (optional, that account has no project) `RENDER_PREVIEW_ENVIRONMENT_ID`. `RENDER_API_KEY` stays for the standing demo/prod deploy workflows only.
