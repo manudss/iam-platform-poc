@@ -283,7 +283,7 @@ async function refresh() {
     return;
   }
 
-  if (!e.RENDER_ENVIRONMENT_ID) throw new Error('RENDER_ENVIRONMENT_ID is required (IAM POOC project, dev environment)');
+  // RENDER_ENVIRONMENT_ID is optional: the second Render account (previews only) has no project.
   const guess = `https://${name}.onrender.com`;
 
   const started = Date.now();
@@ -301,7 +301,7 @@ async function refresh() {
   if (!svc) {
     const r = await render('POST', '/services', {
       ownerId: e.RENDER_OWNER_ID,
-      environmentId: e.RENDER_ENVIRONMENT_ID,
+      ...(e.RENDER_ENVIRONMENT_ID ? { environmentId: e.RENDER_ENVIRONMENT_ID } : {}),
       // autoDeploy 'no' ON PURPOSE: the workflow is the single deploy trigger
       // (an automatic deploy AND the explicit deploy call would race).
       autoDeploy: 'no',
