@@ -8,7 +8,7 @@ Docs: [local setup (start here)](docs/local-setup.md) - one command, Docker only
 
 ## Hosted demo (free tier)
 
-A live fictional demo runs on a free Render web service: <https://iam-poc-demo.onrender.com>
+A live fictional demo runs on a free Render web service: <https://lyam.dss.name> (Oracle); secondary Render demo: <https://lyam-demo.onrender.com>
 (sign in as `demo-alice` / `demo-only-not-a-secret`; fictional users and data only).
 Free-tier limits: the instance sleeps after 15 min idle (cold start ~1 min), and
 every wake re-seeds the data. Full details, limits, deploy-your-own on any branch,

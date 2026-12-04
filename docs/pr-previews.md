@@ -138,50 +138,27 @@ comment explains why. The orchestration itself
   free on a public repo); the preview workflows themselves run a small Node
   script (seconds, plus the deploy watch on demand).
 
-## Production demo: auto-deploy from main
+## Render demo: auto-deploy from main (2nd Render account)
 
-`.github/workflows/demo-deploy.yml` runs after every successful `Demo image
-(GHCR)` build on `main` (`workflow_run`, plus a manual `workflow_dispatch`
-backstop) and deploys the standing production service `iam-poc`
-(`iam-poc-demo.onrender.com` + the `lyam.dss.name` custom domain) **from the
-prebuilt image**: every push to main is live ~2-3 min later, with **zero**
-Render build minutes spent. `scripts/render-prod-deploy.mjs` does it: read the
-service, gate, `POST /services/{id}/deploys`, watch to live, fail the run on a
-failed deploy. Health checks on both public URLs close the job.
+`lyam.dss.name` is served by Oracle (workflow `OCI demo deploy`). The Render demo is
+a **secondary** demo, service `lyam-demo` on the **second Render account**
+(apps@dss.name), at `https://lyam-demo.onrender.com` (Render may add a suffix; the
+workflow prints the real URL). No custom domain, free plan, data reset at each
+redeploy.
 
-**Safety gate:** the script refuses to deploy while `iam-poc` is still
-git-backed - a deploy then would build from source and burn pipeline minutes.
-Until the one-time switch below is done, every run ends green with a `skipped`
-note and touches nothing. The deploy hook URL stays out of this flow for the
-same reason: on a git-backed service it would trigger a paid build.
+`.github/workflows/demo-deploy.yml` runs after every successful `Demo image (GHCR)`
+build on `main` (plus a `workflow_dispatch` backstop). `scripts/render-prod-deploy.mjs`
+creates the service when missing (free, image-backed, auto-deploy off), points it at
+`ghcr.io/manudss/iam-platform-poc:build-<N>` (N = commit count = the build number
+shown in the app; the exact commit SHA tag also exists), triggers one deploy, watches
+it to live and fails the run if it fails. Render only pulls the image: **zero** Render
+build minutes. A git-backed service of that name is refused (it would build).
 
-### One-time manual switch: git-backed -> image-backed (owner decision)
-
-Modify the EXISTING service - never recreate it - so the URL, the `lyam.dss.name`
-custom domain, the plan, the region, the health check and every env var
-(including `RESEND_API_KEY`, which stays in Render and in the vault, never in
-the repo or a workflow) carry over untouched:
-
-```sh
-curl -X PATCH https://api.render.com/v1/services/<SRV_ID> \
-  -H "Authorization: Bearer $RENDER_API_KEY" -H 'Content-Type: application/json' \
-  -d '{"image": {"ownerId": "<OWNER_ID>", "imagePath": "ghcr.io/manudss/iam-platform-poc:latest"},
-       "serviceDetails": {"runtime": "image"}}'
-```
-
-(`<SRV_ID>` and `<OWNER_ID>` are the service's own ids, visible in the dashboard
-URL / `GET /services?name=iam-poc`; no registry credential is needed, the
-GHCR package is anonymously readable.) Then trigger one deploy from the
-dashboard, verify `/healthz` and the sign-in flow on both URLs, and the loop is
-closed: every push to `main` now rebuilds `latest` and auto-deploys it.
-
-**Rollback:** the dashboard keeps previous deploys - "Manual Deploy" a former
-deploy to go back instantly, or PATCH the service back to its git source
-(`repo`/`branch` + `serviceDetails.runtime: "docker"`). Old SHA tags stay on
-GHCR, so pinning the service to a specific `<sha>` tag is another rollback.
-The deploy history is the audit trail of what ran when.
-
+Uses the same secret and variables as the previews (`RENDER_PREVIEW_API_KEY`,
+`RENDER_PREVIEW_OWNER_ID`, optional `RENDER_PREVIEW_ENVIRONMENT_ID`). The `latest`
+tag stays frozen. Rollback: set `DEMO_IMAGE_TAG` to an older `build-<N>` or SHA via
+the Render dashboard, or run the workflow again from an older commit.
 
 ## Render account (since 3 Dec 2026)
 
-Previews are created, refreshed and deleted on the **second Render account** (apps@dss.name), never on the first one (kept for Alegria). Repository secret `RENDER_PREVIEW_API_KEY`, variables `RENDER_PREVIEW_OWNER_ID` and (optional, that account has no project) `RENDER_PREVIEW_ENVIRONMENT_ID`. `RENDER_API_KEY` stays for the standing demo/prod deploy workflows only.
+Previews are created, refreshed and deleted on the **second Render account** (apps@dss.name), never on the first one (kept for Alegria). Repository secret `RENDER_PREVIEW_API_KEY`, variables `RENDER_PREVIEW_OWNER_ID` and (optional, that account has no project) `RENDER_PREVIEW_ENVIRONMENT_ID`. The standing Render demo deploy uses the same secret (`RENDER_API_KEY` of the first account is no longer used and can be removed from the repository secrets).
