@@ -26,7 +26,7 @@ jobs:
           node-version: 24
       - run: node --check scripts/render-pr-previews.mjs
       - run: node --test scripts/render-pr-previews.test.mjs
-      # Production auto-deploy (demo-deploy.yml): the git-backed safety gate is what
+      # Render demo auto-deploy (demo-deploy.yml): the git-backed refusal is what
       # keeps a main deploy from ever starting a paid Render build.
       - run: node --check scripts/render-prod-deploy.mjs
       - run: node --test scripts/render-prod-deploy.test.mjs

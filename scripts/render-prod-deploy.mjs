@@ -1,37 +1,34 @@
 #!/usr/bin/env node
 import { pathToFileURL } from 'node:url';
-// Deploys the standing PRODUCTION demo service (iam-poc: iam-poc-demo.onrender.com
-// + the lyam.dss.name custom domain) after the "Demo image (GHCR)" workflow built a
-// push to main. Render only PULLS the freshly pushed image: zero build pipeline
-// minutes (see docs/pr-previews.md).
+// Deploys the SECONDARY Render demo "lyam-demo" on the SECOND Render account
+// (apps@dss.name) after the "Demo image (GHCR)" workflow built a push to main.
+// lyam.dss.name is NOT served from here: it stays on Oracle (OCI demo deploy
+// workflow). This service lives on its own https://<name>.onrender.com address.
 //
-// SAFETY GATE: this script never starts a Docker build on Render. It first reads
-// the service and refuses to deploy while it is still git-backed (a deploy then
-// would build from source and spend the workspace's 500 free build minutes/month).
-// The one-time git-backed -> image-backed switch is a MANUAL step (documented in
-// docs/pr-previews.md, decided by the repo owner); until it is done this script
-// exits 0 with a clear "skipped" message.
-//
-// What it does when the service IS image-backed:
-//   1. POST /services/{id}/deploys (Render pulls the current ghcr image tag the
-//      service points at - ghcr.io/manudss/iam-platform-poc:latest after the
-//      migration; every push to main rebuilds that tag).
-//   2. Watches the deploy to a final status; non-zero exit on failure/timeout so
-//      the Actions run goes red instead of hiding a broken demo.
-// No secret is ever printed or written anywhere: RENDER_API_KEY stays in the
-// GitHub secret, the service's own env vars (RESEND_API_KEY, ...) are never read.
-// Usage: node scripts/render-prod-deploy.mjs
-// Env: RENDER_API_KEY, PROD_SERVICE_NAME (default iam-poc),
-//      PROD_POLL_MS / PROD_WAIT_MAX_MS (watch tuning), DRY_RUN=1 to print the plan.
+// Render only PULLS the prebuilt image (zero Render build minutes):
+//   1. find the service (name DEMO_SERVICE_NAME, default lyam-demo); create it
+//      (free plan, image-backed, autoDeploy off) when it does not exist yet;
+//   2. point it at ghcr.io/<repo>:<DEMO_IMAGE_TAG> (build-<N> version tag, or the
+//      commit SHA) and trigger one deploy; watch it to a final status;
+//   3. keep IAM_PUBLIC_ORIGIN equal to the real onrender.com URL;
+//   4. print the URL (and write it to $GITHUB_OUTPUT as `url`).
+// The script refuses to touch a git-backed service (a deploy would build from
+// source and spend build minutes) and never touches any other service name.
+// No secret is printed or written: RENDER_API_KEY comes from the repository secret
+// RENDER_PREVIEW_API_KEY, RENDER_OWNER_ID from the variable RENDER_PREVIEW_OWNER_ID.
+// Env: RENDER_API_KEY, RENDER_OWNER_ID, RENDER_ENVIRONMENT_ID (optional),
+//      DEMO_SERVICE_NAME, DEMO_IMAGE_REPO, DEMO_IMAGE_TAG (required),
+//      DEMO_POLL_MS / DEMO_WAIT_MAX_MS, DRY_RUN=1 to print the plan.
 const e = process.env;
 const DRY = e.DRY_RUN === '1';
 
 const RENDER = 'https://api.render.com/v1';
-const SVC_NAME = e.PROD_SERVICE_NAME ?? 'iam-poc';
-const POLL_MS = Number(e.PROD_POLL_MS ?? 20000);
-const WAIT_MAX_MS = Number(e.PROD_WAIT_MAX_MS ?? 15 * 60 * 1000);
+export const DEFAULT_SERVICE_NAME = 'lyam-demo';
+const SVC_NAME = e.DEMO_SERVICE_NAME ?? DEFAULT_SERVICE_NAME;
+const IMAGE_REPO = e.DEMO_IMAGE_REPO ?? 'ghcr.io/manudss/iam-platform-poc';
+const POLL_MS = Number(e.DEMO_POLL_MS ?? 20000);
+const WAIT_MAX_MS = Number(e.DEMO_WAIT_MAX_MS ?? 15 * 60 * 1000);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Deploy statuses that end a watch (same semantics as the previews script).
 const FINAL_DEPLOY = new Set(['live', 'build_failed', 'update_failed', 'canceled', 'deactivated']);
 
 async function render(method, path, body) {
@@ -46,10 +43,9 @@ async function render(method, path, body) {
   return text ? JSON.parse(text) : {};
 }
 async function findService(svcName) {
-  if (DRY) return { id: 'srv-dry', name: svcName, serviceDetails: { runtime: 'image' } };
+  if (DRY) return null;
   const list = await render('GET', `/services?name=${encodeURIComponent(svcName)}&limit=5`);
-  const hit = (Array.isArray(list) ? list : []).map((x) => x.service ?? x).find((s) => s.name === svcName);
-  return hit ?? null;
+  return (Array.isArray(list) ? list : []).map((x) => x.service ?? x).find((s) => s.name === svcName) ?? null;
 }
 async function latestDeploy(svcId) {
   const list = await render('GET', `/services/${svcId}/deploys?limit=1`);
@@ -59,32 +55,64 @@ function isImageBacked(s) {
   const details = s?.serviceDetails ?? {};
   return details.runtime === 'image' || Boolean(s?.image?.imagePath);
 }
+const urlOf = (s, fallback) => s?.serviceDetails?.url ?? fallback;
 
-// Deploys and watches. Returns { deployed, reason } ; throws on a FAILED deploy or
-// a watch timeout (the Actions run must go red), never on the git-backed skip.
-export const CLOSED_RECOVERY_DEPLOY_SUSPENDED = true;
+// Returns { deployed, reason, url }; throws on a FAILED deploy or a watch timeout
+// (the Actions run must go red), never on the git-backed skip.
 async function run() {
-  if (CLOSED_RECOVERY_DEPLOY_SUSPENDED) {
-    console.log('skipped: production Render delivery suspended for closed recovery; explicit reviewed change required to resume');
-    return { deployed: false, reason: 'closed-recovery-suspended' };
-  }
   if (!DRY && !e.RENDER_API_KEY) throw new Error('RENDER_API_KEY missing');
-  const s = await findService(SVC_NAME);
-  if (!s) throw new Error(`service ${SVC_NAME} introuvable sur Render`);
-  if (!isImageBacked(s)) {
-    console.log(`skipped: ${SVC_NAME} est encore git-backed - bascule image manuelle d'abord (docs/pr-previews.md). Aucun deploy lance, aucun build Render consomme.`);
+  if (!DRY && !e.RENDER_OWNER_ID) throw new Error('RENDER_OWNER_ID missing');
+  if (!e.DEMO_IMAGE_TAG) throw new Error('DEMO_IMAGE_TAG missing');
+  const imagePath = `${IMAGE_REPO}:${e.DEMO_IMAGE_TAG}`;
+  const guess = `https://${SVC_NAME}.onrender.com`;
+  const since = Date.now();
+
+  let svc = await findService(SVC_NAME);
+  let created = false;
+  if (svc && !isImageBacked(svc)) {
+    console.log(`skipped: ${SVC_NAME} est git-backed - aucun deploy lance, aucun build Render consomme.`);
     return { deployed: false, reason: 'git-backed' };
   }
-  const since = Date.now();
-  const res = await render('POST', `/services/${s.id}/deploys`, {});
-  const dep = res?.deploy ?? res;
-  console.log(`deploy ${dep?.id ?? '(dry)'} lance sur ${SVC_NAME} (${s.id}) : Render telecharge l'image GHCR, aucun build.`);
+  if (!svc) {
+    const r = await render('POST', '/services', {
+      ownerId: e.RENDER_OWNER_ID,
+      ...(e.RENDER_ENVIRONMENT_ID ? { environmentId: e.RENDER_ENVIRONMENT_ID } : {}),
+      // autoDeploy 'no': this script is the single deploy trigger.
+      autoDeploy: 'no',
+      type: 'web_service', name: SVC_NAME,
+      image: { ownerId: e.RENDER_OWNER_ID, imagePath },
+      envVars: [{ key: 'IAM_PUBLIC_ORIGIN', value: guess }],
+      serviceDetails: { runtime: 'image', plan: 'free', region: 'frankfurt', healthCheckPath: '/healthz' },
+    });
+    svc = r.service ?? r;
+    created = true;
+    console.log(`service ${SVC_NAME} cree sur le 2e compte Render (plan free, image ${imagePath}).`);
+  }
+  const url = urlOf(svc, guess);
+  let envRedeploy = false;
+  if (!created && !DRY) {
+    const vars = await render('GET', `/services/${svc.id}/env-vars`);
+    const cur = (Array.isArray(vars) ? vars : []).map((x) => x.envVar ?? x).find((v) => v.key === 'IAM_PUBLIC_ORIGIN');
+    if (!cur || cur.value !== url) {
+      await render('PUT', `/services/${svc.id}/env-vars/IAM_PUBLIC_ORIGIN`, { value: url });
+      envRedeploy = true; // Render redeploys by itself on an env change
+    }
+    const current = svc.image?.imagePath ?? svc.serviceDetails?.image?.imagePath ?? null;
+    if (current !== imagePath) await render('PATCH', `/services/${svc.id}`, { image: { ownerId: e.RENDER_OWNER_ID, imagePath } });
+  }
+  if (!created && !envRedeploy) await render('POST', `/services/${svc.id}/deploys`, { clearCache: 'do_not_clear' });
+  console.log(`deploy lance sur ${SVC_NAME} : Render telecharge ${imagePath}, aucun build.`);
+
   const deadline = Date.now() + WAIT_MAX_MS;
   while (Date.now() < deadline) {
-    if (DRY) return { deployed: true, reason: 'dry' };
-    const d = await latestDeploy(s.id);
+    if (DRY) return { deployed: true, reason: 'dry', url };
+    const d = await latestDeploy(svc.id);
     if (d && FINAL_DEPLOY.has(d.status) && new Date(d.createdAt ?? 0).getTime() >= since - 60000) {
-      if (d.status === 'live') { console.log(`deploy ${d.id} live.`); return { deployed: true, reason: 'live' }; }
+      if (d.status === 'live') {
+        console.log(`deploy ${d.id} live: ${url}`);
+        if (e.GITHUB_OUTPUT) (await import('node:fs')).appendFileSync(e.GITHUB_OUTPUT, `url=${url}\n`);
+        return { deployed: true, reason: 'live', url };
+      }
       throw new Error(`deploy ${d.id} a echoue (statut ${d.status}) - voir le dashboard Render, rollback possible via le deploy precedent.`);
     }
     await sleep(POLL_MS);

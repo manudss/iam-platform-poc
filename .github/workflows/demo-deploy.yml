@@ -1,20 +1,15 @@
-name: Demo deploy (prod)
+name: Demo deploy (Render, 2nd account)
 
-# Auto-deploys the standing production demo (iam-poc: iam-poc-demo.onrender.com
-# + the lyam.dss.name custom domain) after every push to main - WITHOUT any Render
-# build: the "Demo image (GHCR)" workflow builds and pushes the image on GitHub
-# (free on this public repo), then this workflow tells Render to pull and start it.
-# An image-backed deploy consumes ZERO of the 500 free build pipeline minutes/month.
+# Auto-deploys the secondary demo "lyam-demo" on the SECOND Render account
+# (apps@dss.name, https://lyam-demo.onrender.com unless Render adds a suffix) after
+# every push to main, WITHOUT any Render build: the "Demo image (GHCR)" workflow
+# builds and pushes the image on GitHub (free on this public repo), then this
+# workflow points the service at the version tag build-<N> and Render pulls it.
 #
-# SAFETY: scripts/render-prod-deploy.mjs refuses to deploy while the service is
-# still git-backed (a deploy would then build from source and burn pipeline
-# minutes). The one-time git-backed -> image-backed switch is a manual step,
-# decided by the repo owner (docs/pr-previews.md, "Production demo: auto-deploy").
-# Until then every run here ends green with a "skipped" note.
-#
-# Trigger: workflow_run of the image build on main (this file must be on the
-# default branch to fire - it activates at merge). workflow_dispatch is the manual
-# backstop (redeploy the current image without pushing).
+# lyam.dss.name is NOT deployed here: it stays on Oracle ("OCI demo deploy").
+# The Render demo has no custom domain and its data resets at every redeploy
+# (free plan). Secrets/vars (shared with PR previews): RENDER_PREVIEW_API_KEY,
+# RENDER_PREVIEW_OWNER_ID, optional RENDER_PREVIEW_ENVIRONMENT_ID.
 on:
   workflow_run:
     workflows: ['Demo image (GHCR)']
@@ -26,30 +21,34 @@ permissions:
   contents: read
 
 concurrency:
-  group: demo-prod-deploy
+  group: demo-render-deploy
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy the fresh GHCR image to the production demo
-    # Closed recovery: hard suspension, including manual dispatch. Resume by reviewed edit only.
-    if: ${{ false }}
+    name: Deploy the fresh GHCR image to the Render demo (lyam-demo)
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    env:
-      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
-      PROD_SERVICE_NAME: iam-poc
     steps:
       - uses: actions/checkout@v5
+        with:
+          # Run what the image was built from (build number = commit count).
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@v5
         with:
           node-version: 24
-      - name: 'Deploy (image-backed gate) and watch to live'
+      - name: Resolve the image version tag
+        id: v
+        run: echo "tag=build-$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+      - name: 'Deploy (image-backed) and watch to live'
+        id: deploy
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_PREVIEW_API_KEY }}
+          RENDER_OWNER_ID: ${{ vars.RENDER_PREVIEW_OWNER_ID }}
+          RENDER_ENVIRONMENT_ID: ${{ vars.RENDER_PREVIEW_ENVIRONMENT_ID }}
+          DEMO_IMAGE_TAG: ${{ steps.v.outputs.tag }}
         run: node scripts/render-prod-deploy.mjs
-      - name: Health checks (both public URLs)
-        run: |
-          set -eu
-          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://iam-poc-demo.onrender.com/healthz
-          echo
-          curl -fsS --retry 6 --retry-delay 10 --retry-all-errors https://lyam.dss.name/healthz
-          echo
+      - name: Health check
+        run: curl -fsS --retry 6 --retry-delay 10 --retry-all-errors "${{ steps.deploy.outputs.url }}/healthz"

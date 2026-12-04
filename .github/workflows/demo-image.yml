@@ -9,6 +9,7 @@ name: Demo image (GHCR)
 #
 # Tags (ghcr.io/<owner>/<repo>):
 #   <full commit sha>   immutable tag, the one previews and the demo deploy
+#   build-<N>           version tag on pushes to main (N = commit count = build number)
 #   pr-<N>              moving tag on pull requests (convenience)
 #   latest              FROZEN during closed recovery, no publication until separate reviewed change
 #
@@ -74,9 +75,14 @@ jobs:
           # Closed recovery: never move an existing Render-consumed image tag.
           # Exact SHA tags and digest output still support OCI and qualification.
           # Resuming latest publication requires a separate reviewed change.
+          COUNT=$(git rev-list --count HEAD)
+          # Version tag for main pushes: build-<N> (N = the build number shown in the app).
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAGS="${TAGS},ghcr.io/${REPO}:build-${COUNT}"
+          fi
           echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
           echo "tags=${TAGS}" >> "$GITHUB_OUTPUT"
-          echo "version=$(git rev-list --count HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=${COUNT}" >> "$GITHUB_OUTPUT"
           echo "Building ${REPO}@${SHA} -> ${TAGS}"
 
       - uses: docker/setup-buildx-action@v3

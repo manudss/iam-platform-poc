@@ -9,7 +9,7 @@ the same image keeps its data and never re-seeds (see "Seed policy" below).
 
 ## Live demo
 
-URL: <https://iam-poc-demo.onrender.com>
+URL: <https://lyam.dss.name> (Oracle); secondary Render demo: <https://lyam-demo.onrender.com>
 
 Verified on 2026-10-29 in a real browser (headless Chrome):
 
